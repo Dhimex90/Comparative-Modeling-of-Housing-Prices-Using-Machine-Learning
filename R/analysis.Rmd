@@ -1,0 +1,242 @@
+---
+title: "Comparative Modeling of Housing Prices Using Machine Learning"
+author: "Housing Price Prediction Project"
+date: "`r Sys.Date()`"
+output: 
+  html_document:
+    toc: true
+    toc_float: true
+    theme: cosmo
+    highlight: tango
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, fig.width = 12, fig.height = 8, dpi = 100)
+
+# Load configuration and functions
+source("config.R")
+source("data_loader.R")
+source("preprocessing.R")
+source("models.R")
+source("evaluation.R")
+```
+
+# 1. Setup and Imports
+
+```{r imports, message=FALSE, warning=FALSE}
+# Load required libraries
+library(tidyverse)
+library(MASS)
+library(randomForest)
+library(gbm)
+library(rpart)
+library(gridExtra)
+
+cat("All R packages loaded successfully!\n")
+```
+
+# 2. Load and Explore Data
+
+```{r load_data}
+# Load the Boston Housing dataset
+dataset <- load_boston_housing()
+X <- dataset$X
+y <- dataset$y
+feature_names <- dataset$feature_names
+
+# Print dataset information
+get_dataset_info(X, y)
+```
+
+```{r explore_data}
+# Display first few rows
+df_combined <- data.frame(X, MEDV = y)
+
+cat("First 5 rows of the dataset:\n")
+print(head(df_combined, 5))
+
+cat("\n\nData types:\n")
+print(str(df_combined))
+```
+
+```{r statistics}
+# Statistical summary
+cat("Statistical Summary:\n")
+print(summary(df_combined))
+```
+
+```{r distribution_plot}
+# Distribution of target variable
+p1 <- ggplot(data.frame(MEDV = y), aes(x = MEDV)) +
+  geom_histogram(bins = 30, fill = "skyblue", color = "black") +
+  labs(title = "Distribution of Housing Prices",
+       x = "Housing Price ($1000s)",
+       y = "Frequency") +
+  theme_minimal() +
+  theme(plot.title = element_text(face = "bold", size = 13),
+        axis.title = element_text(face = "bold", size = 12))
+
+p2 <- ggplot(data.frame(MEDV = y), aes(y = MEDV)) +
+  geom_boxplot(fill = "lightblue", color = "black") +
+  labs(title = "Housing Prices - Box Plot",
+       y = "Housing Price ($1000s)") +
+  theme_minimal() +
+  theme(plot.title = element_text(face = "bold", size = 13),
+        axis.title = element_text(face = "bold", size = 12))
+
+gridExtra::grid.arrange(p1, p2, ncol = 2)
+```
+
+# 3. Data Preprocessing
+
+```{r preprocessing}
+# Check for missing values
+cat("Missing values before preprocessing: ", sum(is.na(X)), "\n")
+
+# Handle missing values
+X_clean <- handle_missing_values(X, strategy = "mean")
+cat("Missing values after preprocessing: ", sum(is.na(X_clean)), "\n")
+```
+
+```{r split_data}
+# Split data into training and test sets
+data_split <- split_data(X_clean, y, test_size = 0.406, random_state = RANDOM_SEED)
+X_train <- data_split$X_train
+X_test <- data_split$X_test
+y_train <- data_split$y_train
+y_test <- data_split$y_test
+```
+
+```{r standardize}
+# Standardize features
+scaled_data <- standardize_features(X_train, X_test)
+X_train_scaled <- scaled_data$X_train_scaled
+X_test_scaled <- scaled_data$X_test_scaled
+
+cat("\nTrain set shape:", nrow(X_train_scaled), "x", ncol(X_train_scaled), "\n")
+cat("Test set shape:", nrow(X_test_scaled), "x", ncol(X_test_scaled), "\n")
+
+cat("\nScaled data statistics:\n")
+print(summary(X_train_scaled))
+```
+
+# 4. Model Training
+
+```{r train_models}
+# Train all models
+models <- train_all_models(X_train_scaled, y_train, random_state = RANDOM_SEED, verbose = TRUE)
+```
+
+# 5. Model Evaluation
+
+```{r predictions}
+# Make predictions on test set
+predictions <- predict_all_models(models, X_test_scaled)
+
+# Evaluate all models
+results_df <- evaluate_all_models(predictions, y_test, verbose = TRUE)
+```
+
+```{r save_results}
+# Save results to CSV
+save_results(results_df)
+```
+
+# 6. Visualizations
+
+## Model Comparison - R² Score
+
+```{r plot_r2}
+plot_model_comparison(results_df, metric = "R2")
+```
+
+## Model Comparison - MSE
+
+```{r plot_mse}
+plot_model_comparison(results_df, metric = "MSE")
+```
+
+## Model Comparison - MAE
+
+```{r plot_mae}
+plot_model_comparison(results_df, metric = "MAE")
+```
+
+## All Metrics Comparison
+
+```{r plot_all_metrics}
+plot_all_metrics(results_df)
+```
+
+## Predictions vs Actual Values
+
+```{r plot_predictions}
+plot_predictions_vs_actual(y_test, predictions)
+```
+
+## Residuals Plot
+
+```{r plot_residuals}
+plot_residuals(y_test, predictions)
+```
+
+# 7. Feature Importance Analysis
+
+```{r feature_importance}
+# Get feature importance for all models
+importance_list <- list()
+
+for (model_name in names(models)) {
+  imp <- get_feature_importance(models[[model_name]], feature_names, top_n = 10)
+  if (!is.null(imp)) {
+    importance_list[[model_name]] <- imp
+  }
+}
+
+# Plot feature importance
+if (length(importance_list) > 0) {
+  plot_feature_importance(importance_list)
+}
+```
+
+## Feature Importance Details
+
+```{r feature_importance_details}
+# Display feature importance for each model
+for (model_name in names(importance_list)) {
+  cat("\n", model_name, "- Top 10 Most Important Features:\n")
+  print(importance_list[[model_name]])
+}
+```
+
+# 8. Summary and Conclusions
+
+```{r summary}
+cat("\n", strrep("=", 80), "\n")
+cat("PROJECT SUMMARY\n")
+cat(strrep("=", 80), "\n")
+
+cat(sprintf("\nDataset Information:\n"))
+cat(sprintf("  • Total samples: %d\n", nrow(X)))
+cat(sprintf("  • Number of features: %d\n", ncol(X)))
+cat(sprintf("  • Training samples: %d (%.1f%%)\n", nrow(X_train), nrow(X_train)/nrow(X)*100))
+cat(sprintf("  • Test samples: %d (%.1f%%)\n", nrow(X_test), nrow(X_test)/nrow(X)*100))
+
+cat(sprintf("\nModels Trained:\n"))
+for (model_name in names(models)) {
+  cat(sprintf("  • %s\n", model_name))
+}
+
+best_r2_idx <- which.max(results_df$R2)
+best_model <- results_df$Model[best_r2_idx]
+best_r2 <- results_df$R2[best_r2_idx]
+
+cat(sprintf("\nModel Performance:\n"))
+cat(sprintf("  • Best Model (by R²): %s\n", best_model))
+cat(sprintf("  • Best R² Score: %.6f\n", best_r2))
+
+cat(sprintf("\nAll Model Results:\n"))
+print(results_df)
+
+cat("\n", strrep("=", 80), "\n")
+```
